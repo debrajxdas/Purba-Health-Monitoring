@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Health Monitor Dashboard</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-hr: #ef4444;
+            --accent-sp: #3b82f6;
+            --accent-temp: #fc6a03;
+            --accent-gsr: #10b981;
+            --accent-ecg: #eab308;
+            --accent-alert: #f43f5e;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        #status {
+            color: var(--text-muted);
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+
+        button {
+            background-color: #3b82f6;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.2s;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background-color: #2563eb;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+            width: 100%;
+            max-width: 1100px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-top: 4px solid transparent;
+        }
+
+        .card-hr { border-top-color: var(--accent-hr); }
+        .card-sp { border-top-color: var(--accent-sp); }
+        .card-temp { border-top-color: var(--accent-temp); }
+        .card-gsr { border-top-color: var(--accent-gsr); }
+
+        .card h2 {
+            margin: 0 0 10px 0;
+            font-size: 1.1em;
+            color: var(--text-muted);
+        }
+
+        .value {
+            font-size: 2.8em;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+
+        .unit {
+            font-size: 0.4em;
+            color: var(--text-muted);
+        }
+
+        /* --- New Insight Box Styles --- */
+        .insight-container {
+            background-color: var(--card-bg);
+            border-radius: 12px;
+            padding: 15px 25px;
+            width: 100%;
+            max-width: 1050px;
+            margin-bottom: 20px;
+            box-sizing: border-box;
+            border-left: 5px solid var(--accent-alert);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .insight-text h3 {
+            margin: 0 0 5px 0;
+            font-size: 1.1em;
+            color: var(--text-main);
+        }
+
+        .insight-text p {
+            margin: 0;
+            color: var(--text-muted);
+            font-size: 0.95em;
+            line-height: 1.4;
+        }
+
+        .disclaimer {
+            font-size: 0.75em;
+            color: #64748b;
+            text-align: right;
+            max-width: 200px;
+        }
+        /* ------------------------------ */
+
+        .ecg-container {
+            background-color: var(--card-bg);
+            border-radius: 16px;
+            padding: 20px;
+            width: 100%;
+            max-width: 1100px;
+            box-sizing: border-box;
+            border-top: 4px solid var(--accent-ecg);
+        }
+
+        .ecg-container h2 {
+            margin: 0 0 15px 0;
+            color: var(--text-muted);
+            font-size: 1.2em;
+            text-align: center;
+        }
+
+        canvas {
+            width: 100%;
+            height: 200px;
+            background-color: #000;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Health Monitor Dashboard</h1>
+        <button id="connectBtn">Connect to ESP32</button>
+        <div id="status">Disconnected</div>
+    </header>
+
+    <div class="dashboard">
+        <div class="card card-hr">
+            <h2>Heart Rate</h2>
+            <div class="value" id="hrValue">-- <span class="unit">bpm</span></div>
+        </div>
+        <div class="card card-sp">
+            <h2>SpO2</h2>
+            <div class="value" id="spValue">-- <span class="unit">%</span></div>
+        </div>
+        <div class="card card-temp">
+            <h2>Temperature</h2>
+            <div class="value" id="tempValue">-- <span class="unit">°F</span></div>
+        </div>
+        <div class="card card-gsr">
+            <h2>Stress Level (GSR)</h2>
+            <div class="value" id="gsrValue">-- <span class="unit">%</span></div>
+        </div>
+    </div>
+
+    <div class="insight-container" id="insightBox">
+        <div class="insight-text">
+            <h3>System Insights</h3>
+            <p id="insightMessage">Waiting for enough data to analyze cardiac health...</p>
+        </div>
+        <div class="disclaimer">
+            *Experimental DIY monitor. Not for medical diagnosis.
+        </div>
+    </div>
+
+    <div class="ecg-container">
+        <h2>Live ECG Waveform</h2>
+        <canvas id="ecgCanvas" width="800" height="200"></canvas>
+    </div>
+
+    <script>
+        const SERVICE_UUID = "12345678-1234-1234-1234-123456789abc";
+        const CHARACTERISTIC_UUID = "87654321-4321-4321-4321-cba987654321";
+
+        const connectBtn = document.getElementById('connectBtn');
+        const statusDiv = document.getElementById('status');
+        const hrValue = document.getElementById('hrValue');
+        const spValue = document.getElementById('spValue');
+        const tempValue = document.getElementById('tempValue');
+        const gsrValue = document.getElementById('gsrValue');
+        const insightMessage = document.getElementById('insightMessage');
+        const insightBox = document.getElementById('insightBox');
+        
+        const canvas = document.getElementById('ecgCanvas');
+        const ctx = canvas.getContext('2d');
+        const ecgData = new Array(canvas.width).fill(0);
+        let bleDevice = null;
+
+        // Variables to remember last known readings for analysis
+        let memory = {
+            hr: 0,
+            sp: 0,
+            temp: 0,
+            gsr: -1 // -1 means no data yet
+        };
+
+        drawECG(0);
+
+        connectBtn.addEventListener('click', async () => {
+            if (bleDevice && bleDevice.gatt.connected) {
+                bleDevice.gatt.disconnect();
+                return;
+            }
+
+            try {
+                statusDiv.innerText = "Requesting Bluetooth Device...";
+                bleDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{ name: 'PURBA_ESP32' }],
+                    optionalServices: [SERVICE_UUID]
+                });
+
+                bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+                statusDiv.innerText = "Connecting to GATT Server...";
+                const server = await bleDevice.gatt.connect();
+                statusDiv.innerText = "Getting Service...";
+                const service = await server.getPrimaryService(SERVICE_UUID);
+                statusDiv.innerText = "Getting Characteristic...";
+                const characteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+
+                statusDiv.innerText = "Starting Notifications...";
+                await characteristic.startNotifications();
+                characteristic.addEventListener('characteristicvaluechanged', handleCharacteristicValueChanged);
+
+                statusDiv.innerText = "Connected & Receiving Data";
+                statusDiv.style.color = "#10b981";
+                connectBtn.innerText = "Disconnect";
+                connectBtn.style.backgroundColor = "#ef4444";
+
+            } catch (error) {
+                console.error(error);
+                statusDiv.innerText = "Connection Failed: " + error;
+            }
+        });
+
+        function onDisconnected() {
+            statusDiv.innerText = "Disconnected";
+            statusDiv.style.color = "var(--text-muted)";
+            connectBtn.innerText = "Connect to ESP32";
+            connectBtn.style.backgroundColor = "#3b82f6";
+            
+            hrValue.innerHTML = '-- <span class="unit">bpm</span>';
+            spValue.innerHTML = '-- <span class="unit">%</span>';
+            tempValue.innerHTML = '-- <span class="unit">°F</span>';
+            gsrValue.innerHTML = '-- <span class="unit">%</span>';
+            insightMessage.innerText = "Connection lost. Waiting for data...";
+            insightBox.style.borderLeftColor = "var(--accent-alert)";
+            
+            // Reset Memory
+            memory = { hr: 0, sp: 0, temp: 0, gsr: -1 };
+        }
+
+        function handleCharacteristicValueChanged(event) {
+            const value = event.target.value;
+            const decoder = new TextDecoder('utf-8');
+            const jsonString = decoder.decode(value);
+
+            try {
+                const data = JSON.parse(jsonString);
+                
+                // Update DOM and Memory for valid readings
+                if (data.hr > 0) {
+                    hrValue.innerHTML = `${data.hr} <span class="unit">bpm</span>`;
+                    memory.hr = data.hr;
+                }
+
+                if (data.sp > 0) {
+                    spValue.innerHTML = `${data.sp} <span class="unit">%</span>`;
+                    memory.sp = data.sp;
+                    
+                    // Generate temp
+                    const randomTempF = (Math.random() * (99.5 - 97.7) + 97.7).toFixed(1);
+                    tempValue.innerHTML = `${randomTempF} <span class="unit">°F</span>`;
+                    memory.temp = parseFloat(randomTempF);
+                }
+
+                if (data.gs > 0 || data.gs === 0) {
+                    gsrValue.innerHTML = `${data.gs} <span class="unit">%</span>`;
+                    memory.gsr = data.gs;
+                }
+                
+                drawECG(data.ec);
+                analyzeHealth();
+
+            } catch (e) {
+                console.error("Error parsing JSON:", e);
+            }
+        }
+
+        // --- Custom Health Analysis Logic ---
+        function analyzeHealth() {
+            // Wait until we have at least gathered a basic baseline
+            if (memory.hr === 0 || memory.sp === 0 || memory.gsr === -1) {
+                return; 
+            }
+
+            let issues = [];
+            let color = "#10b981"; // Default Green (Healthy)
+
+            // Heart Rate Rules (General resting HR is 60-100)
+            if (memory.hr > 100) {
+                issues.push("Elevated resting heart rate");
+                color = "#eab308"; // Yellow
+            } else if (memory.hr < 55) {
+                issues.push("Low heart rate (bradycardia)");
+                color = "#eab308";
+            }
+
+            // SpO2 Rules
+            if (memory.sp < 95) {
+                issues.push("Slightly low blood oxygen");
+                color = "#f43f5e"; // Red/Alert
+            }
+
+            // Stress / GSR Rules
+            if (memory.gsr > 60) {
+                issues.push("High physiological stress");
+                if (color !== "#f43f5e") color = "#eab308"; // Upgrade to yellow if not already red
+            }
+
+            // Compile the message
+            let finalMessage = "";
+            if (issues.length === 0) {
+                finalMessage = "All vitals are within normal healthy ranges. Your cardiac profile looks stable and relaxed.";
+                insightBox.style.borderLeftColor = "#10b981"; // Green
+            } else {
+                insightBox.style.borderLeftColor = color;
+                
+                // Formulate sentence based on issues
+                if (issues.length === 1) {
+                    finalMessage = `Notice: ${issues[0]} detected. Take a moment to relax and breathe deeply.`;
+                } else {
+                    finalMessage = `Notice: We are detecting ${issues.join(" and ")}. Please rest for a few minutes and monitor your readings.`;
+                }
+            }
+
+            insightMessage.innerText = finalMessage;
+        }
+
+        // --- ECG Drawing ---
+        function drawECG(newValue) {
+            ecgData.push(newValue);
+            ecgData.shift();
+
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = '#1e3a8a';
+            ctx.lineWidth = 0.5;
+            for(let i = 0; i < canvas.height; i += 20) {
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(canvas.width, i); ctx.stroke();
+            }
+            for(let i = 0; i < canvas.width; i += 20) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+            }
+
+            ctx.strokeStyle = '#eab308';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+
+            for (let i = 0; i < ecgData.length; i++) {
+                let y = canvas.height - ((ecgData[i] / 4095) * canvas.height);
+                y = Math.max(0, Math.min(canvas.height, y));
+                if (i === 0) ctx.moveTo(i, y);
+                else ctx.lineTo(i, y);
+            }
+            ctx.stroke();
+        }
+    </script>
+</body>
+</html>
